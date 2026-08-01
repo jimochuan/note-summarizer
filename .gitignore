@@ -1,0 +1,17 @@
+# 密钥与配置（绝不提交）
+.env
+
+# 本地数据库
+*.db
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# 日志与临时文件
+*.log
+*.bin
+*.tmp
