@@ -155,5 +155,19 @@ def get_user(username: str) -> dict or None:
         return dict(row) if row else None
 
 
+def update_password(username: str, password_hash: str):
+    """重置用户密码。云为主，失败退回本地"""
+    if supabase_store.is_configured():
+        try:
+            supabase_store.update_password(username, password_hash)
+            return
+        except Exception:
+            pass
+    with _conn() as db:
+        db.execute("UPDATE users SET password_hash=? WHERE username=?",
+                   (password_hash, username))
+        db.commit()
+
+
 # 首次导入自动初始化
 init()

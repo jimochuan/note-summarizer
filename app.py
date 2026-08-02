@@ -35,6 +35,9 @@ _MOBILE_CSS = """
   /* 输入字号 16px，防止 iOS 聚焦自动缩放 */
   input, textarea { font-size: 16px !important; }
 }
+/* 登录/注册弹窗（全屏遮罩 + 居中卡片） */
+#auth-backdrop { position: fixed; inset: 0; background: rgba(0,0,0,.55); z-index: 9000; }
+#auth-panel { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(92vw, 430px); max-height: 85vh; overflow-y: auto; background: var(--body-background-fill, #fff); border-radius: 12px; padding: 18px; z-index: 9001; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
 """
 
 # ====================================================================
@@ -331,27 +334,41 @@ def delete_session(sid, current_user="", is_admin=False):
 # ====================================================================
 # UI
 # ====================================================================
-with gr.Blocks(title="AI 文档笔记助手", theme=gr.themes.Soft(),
-               css=_MOBILE_CSS,
-               head="""
-               <script>
-                 // 真正从 DOM 删除 Gradio 自带页脚（"使用 Gradio 构建"/"通过 API 使用"）与设置齿轮
-                 (function(){
-                   function clean(){
-                     var f = document.querySelector('footer'); if (f) f.remove();
-                     var s = document.querySelector('button.settings'); if (s) s.remove();
-                   }
-                   if (document.readyState === 'loading') {
-                     document.addEventListener('DOMContentLoaded', clean);
-                   } else {
-                     clean();
-                   }
-                   // Gradio 前端可能重渲染，持续观察确保删干净
-                   var mo = new MutationObserver(clean);
-                   mo.observe(document.documentElement, { childList: true, subtree: true });
-                 })();
-               </script>
-               """) as demo:
+_GRADIO_MAJOR = int(getattr(gr, "__version__", "5").split(".")[0])
+
+# 删除 Gradio 自带页脚与设置齿轮的 JS
+_FOOTER_JS = """
+<script>
+  (function(){
+    function clean(){
+      var f = document.querySelector('footer'); if (f) f.remove();
+      var s = document.querySelector('button.settings'); if (s) s.remove();
+    }
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', clean);
+    } else {
+      clean();
+    }
+    var mo = new MutationObserver(clean);
+    mo.observe(document.documentElement, { childList: true, subtree: true });
+  })();
+</script>
+"""
+
+# 兼容 Gradio 5 / 6：theme/css/head 在 5.x 放 Blocks、6.x 放 launch
+_BLOCKS_KWARGS = dict(title="AI 文档笔记助手")
+_LAUNCH_KWARGS = dict(
+    server_name=os.getenv("SERVER_NAME", "127.0.0.1"),
+    server_port=int(os.getenv("PORT", "7860")),
+    inbrowser=False, share=False,
+    show_api=False,
+)
+if _GRADIO_MAJOR < 6:
+    _BLOCKS_KWARGS.update(theme=gr.themes.Soft(), css=_MOBILE_CSS, head=_FOOTER_JS)
+else:
+    _LAUNCH_KWARGS.update(theme=gr.themes.Soft(), css=_MOBILE_CSS, head=_FOOTER_JS)
+
+with gr.Blocks(**_BLOCKS_KWARGS) as demo:
     # ---- State ----
     sid_state = gr.State("")
     content_state = gr.State("")
@@ -382,16 +399,34 @@ with gr.Blocks(title="AI 文档笔记助手", theme=gr.themes.Soft(),
     gr.Markdown("多文件上传 + 流式总结 + 多模板 + 对话问答")
 
     # ---- 登录/注册（可选：游客直接用，登录才保存笔记） ----
-    auth_toggle_btn = gr.Button("🔑 登录/注册保存笔记", size="sm")
-    with gr.Row(visible=False) as auth_panel:
-        login_user = gr.Textbox(label="用户名", placeholder="输入用户名", scale=2)
-        login_pw = gr.Textbox(label="密码", type="password", placeholder="输入密码", scale=2)
-        login_btn = gr.Button("🔑 登录", variant="primary")
-        register_btn = gr.Button("📝 注册")
-    auth_status = gr.Markdown("")
+    auth_toggle_btn = gr.Button("🔑 登录/注册", size="sm")
     with gr.Row(visible=False) as user_bar:
         user_info = gr.Markdown("")
         logout_btn = gr.Button("🚪 退出", size="sm")
+
+    # ---- 登录/注册弹窗 ----
+    auth_backdrop = gr.HTML('<div id="auth-backdrop"></div>', visible=False)
+    with gr.Column(visible=False, elem_id="auth-panel") as auth_panel:
+        gr.Markdown("### 🔑 账号")
+        with gr.Tabs():
+            with gr.Tab("登录"):
+                login_user = gr.Textbox(label="用户名", placeholder="输入用户名")
+                login_pw = gr.Textbox(label="密码", type="password", placeholder="输入密码")
+                login_btn = gr.Button("🔑 登录", variant="primary")
+            with gr.Tab("注册"):
+                reg_user = gr.Textbox(label="用户名", placeholder="2 个字符以上")
+                reg_pw = gr.Textbox(label="密码", type="password", placeholder="至少 4 位")
+                register_btn = gr.Button("📝 注册")
+            with gr.Tab("修改密码"):
+                chg_old = gr.Textbox(label="旧密码", type="password")
+                chg_new = gr.Textbox(label="新密码", type="password")
+                chg_btn = gr.Button("✅ 确认修改")
+            with gr.Tab("管理员重置"):
+                res_user = gr.Textbox(label="目标用户名")
+                res_new = gr.Textbox(label="新密码", type="password")
+                res_btn = gr.Button("🛡 重置该用户密码")
+        auth_status = gr.Markdown("")
+        close_btn = gr.Button("✖ 关闭")
 
     # 设置行
     with gr.Row(elem_id="settings_row"):
@@ -417,7 +452,10 @@ with gr.Blocks(title="AI 文档笔记助手", theme=gr.themes.Soft(),
                 export_btn = gr.Button("💾 导出 Markdown")
                 export_file = gr.File(label="下载", visible=True)
             with gr.Tab("💬 追问对话"):
-                chatbot = gr.Chatbot(label="基于文档内容提问", type="messages", height=400)
+                _chatbot_kwargs = dict(label="基于文档内容提问", height=400)
+                if _GRADIO_MAJOR < 6:
+                    _chatbot_kwargs["type"] = "messages"  # Gradio 6 移除了该参数
+                chatbot = gr.Chatbot(**_chatbot_kwargs)
                 chat_input = gr.Textbox(placeholder="问任何关于文档的问题...", label="输入")
             with gr.Tab("🧠 知识图谱"):
                 graph_out = gr.Markdown("生成总结后自动提取知识图谱...")
@@ -427,21 +465,25 @@ with gr.Blocks(title="AI 文档笔记助手", theme=gr.themes.Soft(),
     status_out = gr.Markdown("")
 
     # ---- Events ----
-    auth_toggle_btn.click(fn=lambda: gr.update(visible=True), inputs=[], outputs=[auth_panel])
+    auth_toggle_btn.click(fn=lambda: (gr.update(visible=True), gr.update(visible=True)),
+                          inputs=[], outputs=[auth_panel, auth_backdrop])
+
+    close_btn.click(fn=lambda: (gr.update(visible=False), gr.update(visible=False)),
+                    inputs=[], outputs=[auth_panel, auth_backdrop])
 
     def do_login(user, pw):
         user = (user or "").strip()
         if not user or not pw:
-            return "⚠️ 请输入用户名和密码", "", False, gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), "", []
+            return "⚠️ 请输入用户名和密码", "", False, gr.update(visible=True), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), "", []
         if auth.is_admin_cred(user, pw):
-            return "👑 管理员登录成功", user, True, gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), f"👑 管理员：{user}", load_sessions(user, True)
+            return "👑 管理员登录成功", user, True, gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), f"👑 管理员：{user}", load_sessions(user, True)
         u = db.get_user(user)
         if not u or not auth.verify_password(pw, u.get("password_hash", "")):
-            return "❌ 用户名或密码错误", "", False, gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), "", []
-        return "👤 登录成功", user, False, gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), f"👤 用户：{user}", load_sessions(user, False)
+            return "❌ 用户名或密码错误", "", False, gr.update(visible=True), gr.update(visible=True), gr.update(visible=True), gr.update(visible=False), "", []
+        return "👤 登录成功", user, False, gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), gr.update(visible=True), f"👤 用户：{user}", load_sessions(user, False)
 
     login_btn.click(fn=do_login, inputs=[login_user, login_pw],
-                    outputs=[auth_status, current_user_state, is_admin_state, auth_toggle_btn, auth_panel, user_bar, user_info, history_list])
+                    outputs=[auth_status, current_user_state, is_admin_state, auth_toggle_btn, auth_panel, auth_backdrop, user_bar, user_info, history_list])
 
     def do_register(user, pw):
         user = (user or "").strip()
@@ -454,15 +496,43 @@ with gr.Blocks(title="AI 文档笔记助手", theme=gr.themes.Soft(),
         if db.get_user(user):
             return "❌ 用户名已存在"
         db.create_user(user, auth.hash_password(pw))
-        return "✅ 注册成功，请点「登录」"
+        return "✅ 注册成功，请切到「登录」页登录"
 
-    register_btn.click(fn=do_register, inputs=[login_user, login_pw], outputs=[auth_status])
+    register_btn.click(fn=do_register, inputs=[reg_user, reg_pw], outputs=[auth_status])
+
+    def do_change_pw(old_pw, new_pw, current_user):
+        current_user = (current_user or "").strip()
+        if not current_user:
+            return "🔒 请先登录后才能修改密码"
+        if not old_pw or not new_pw or len(new_pw) < 4:
+            return "⚠️ 请填写旧密码和新密码（至少 4 位）"
+        u = db.get_user(current_user)
+        if not u or not auth.verify_password(old_pw, u.get("password_hash", "")):
+            return "❌ 旧密码错误"
+        db.update_password(current_user, auth.hash_password(new_pw))
+        return "✅ 密码已修改"
+
+    chg_btn.click(fn=do_change_pw, inputs=[chg_old, chg_new, current_user_state], outputs=[auth_status])
+
+    def do_admin_reset(target_user, new_pw, current_user, is_admin):
+        target_user = (target_user or "").strip()
+        if not is_admin:
+            return "⛔ 仅管理员可重置他人密码"
+        if not target_user or not new_pw or len(new_pw) < 4:
+            return "⚠️ 请输入目标用户名和新密码（至少 4 位）"
+        if not db.get_user(target_user):
+            return "❌ 该用户不存在"
+        db.update_password(target_user, auth.hash_password(new_pw))
+        return f"✅ 已重置「{target_user}」的密码"
+
+    res_btn.click(fn=do_admin_reset, inputs=[res_user, res_new, current_user_state, is_admin_state],
+                  outputs=[auth_status])
 
     def do_logout():
-        return "", False, "🔒 已退出（游客模式）", gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), "", []
+        return "", False, "🔒 已退出（游客模式）", gr.update(visible=True), gr.update(visible=False), gr.update(visible=False), gr.update(visible=False), "", []
 
     logout_btn.click(fn=do_logout,
-                     outputs=[current_user_state, is_admin_state, auth_status, auth_toggle_btn, auth_panel, user_bar, user_info, history_list])
+                     outputs=[current_user_state, is_admin_state, auth_status, auth_toggle_btn, auth_panel, auth_backdrop, user_bar, user_info, history_list])
 
     submit_btn.click(
         fn=process_stream,
@@ -560,13 +630,10 @@ if __name__ == "__main__":
     try:
         # generator 事件（进度流式输出）必须显式启用 queue
         demo.queue()
-        demo.launch(server_name=os.getenv("SERVER_NAME", "127.0.0.1"),
-                    server_port=int(os.getenv("PORT", "7860")),
-                    inbrowser=False, share=False,
-                    show_api=False,  # 隐藏「通过 API 使用」入口
-                    )
+        demo.launch(**_LAUNCH_KWARGS)
     except Exception:
+        import traceback
+        traceback.print_exc()  # 显示真实启动错误（不要吞掉）
+        print("❌ 应用启动失败，见上方错误")
         import time
-        print("Server started at http://127.0.0.1:7860 (startup check skipped)")
-        while True:
-            time.sleep(3600)
+        time.sleep(3600)

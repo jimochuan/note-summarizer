@@ -93,6 +93,12 @@ def get_user(username: str) -> dict or None:
     return rows[0] if rows else None
 
 
+def update_password(username: str, password_hash: str):
+    """重置用户密码"""
+    _req("PATCH", f"/users?username=eq.{username}",
+         json={"password_hash": password_hash}, prefer="return=minimal")
+
+
 def delete_session(sid: str):
     _req("DELETE", f"/sessions?id=eq.{sid}")
 

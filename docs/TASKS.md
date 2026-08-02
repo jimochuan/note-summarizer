@@ -23,6 +23,8 @@
 | 智谱 GLM 免费模型接入 | Claude | 已完成 | config 加 ZHIPU_API_KEY；_get_client 智谱优先用独立 key；.env 配 key。实测：glm-4-flash 31s/质量好但慢；glm-4.7-flash 质量更好但更慢（72s）且免费池 429 限流。**最终默认「智谱 GLM」=glm-4-flash**（稳定不限流）；其他模型必须用户自填 API Key（不偷用服务器默认 key） |
 | 游客模式 + 可选登录 | Claude | 已完成 | 游客直接用（免费 glm-4-flash）不保存；「登录/注册」为可选按钮，登录后笔记带 owner_user 保存到账号。process_stream/chat_fn/regen_summary 均按登录态控制落库 |
 | 移动端优化 | Claude | 已完成 | app.py 加 `_MOBILE_CSS`（≤768px）：侧边栏变顶部通栏、输入两列纵向堆叠、按钮≥44px、输入16px防iOS缩放；`elem_id`=input_row/settings_row。已注入验证 HTTP200 |
+| 公开上线：GitHub/Gitee 同步 + 阿里云部署 | Claude | 已完成 | GitHub(github.com/jimochuan/note-summarizer) + Gitee(gitee.com/jimo-river/note-summarizer) 公开仓已推送；**阿里云服务器已上线 http://121.40.168.114:7860/**（systemd 自启 + Supabase 云存储 + 智谱免费模型 + 管理员 admin）。修复：Gradio6 的 theme/css/head 兼容（5.x 放 Blocks、6.x 放 launch 自适应）、requirements 固定 gradio==5.50（6.22 在服务器挂起）、PyPDF2 依赖、安全组 7860 端口。魔搭创空间排队中（备份） |
+| 登录弹窗 + 改密/管理员重置 | Claude | 已完成 | 登录/注册改为居中弹窗（遮罩+卡片，含 登录/注册/修改密码/管理员重置 四个 Tab）。后端：db.py+supabase_store.py 新增 update_password（PATCH /users）。改密需旧密码验证；管理员可重置任意用户密码。函数层+部署后验证通过 |
 
 ## 🔍 QA 测试结果与发现的问题（2026-08-01）
 
